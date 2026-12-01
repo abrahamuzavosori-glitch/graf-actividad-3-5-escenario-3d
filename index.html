@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pacific Rim: Combate Kaiju</title>
+  <link rel="icon" type="image/x-icon" href="./source/favicon.ico" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    .game-menu {
+      position: fixed; inset: 0; z-index: 1000;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at center, rgba(3,12,26,0.50) 0%, rgba(2,6,14,0.90) 100%);
+      font-family: Arial, Helvetica, sans-serif; color: #e1f5fe;
+    }
+    .menu-card {
+      width: min(560px, 92vw); padding: 36px 40px; text-align: center;
+      background: rgba(6,16,33,0.82); border: 1px solid rgba(0,229,255,0.45);
+      border-radius: 10px; box-shadow: 0 0 40px rgba(0,229,255,0.18);
+    }
+    .menu-kicker { margin: 0 0 6px; font-size: 12px; letter-spacing: 4px; color: #80d8ff; }
+    .game-menu h1 {
+      margin: 0; font-family: Arial, Helvetica, sans-serif; font-weight: bold;
+      font-size: 56px; letter-spacing: 6px; color: #00e5ff;
+      text-shadow: 0 0 24px rgba(0,229,255,0.55);
+    }
+    .game-menu h2 { margin: 6px 0 26px; font-size: 15px; letter-spacing: 3px; font-weight: bold; color: #b3e5fc; }
+    .menu-btn {
+      display: block; width: 100%; margin: 10px 0; padding: 14px 18px;
+      font: bold 16px Arial, Helvetica, sans-serif; letter-spacing: 2px;
+      color: #e1f5fe; background: rgba(0,229,255,0.12);
+      border: 1px solid #00e5ff; border-radius: 6px; cursor: pointer;
+    }
+    .menu-btn:hover:not(:disabled) { background: rgba(0,229,255,0.30); box-shadow: 0 0 16px rgba(0,229,255,0.45); }
+    .menu-btn:disabled { opacity: 0.55; cursor: wait; }
+    .menu-btn.secondary { border-color: rgba(129,212,250,0.5); background: rgba(255,255,255,0.04); font-size: 14px; }
+    .menu-controls {
+      margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(0,229,255,0.25);
+      font-size: 13px; line-height: 1.8; text-align: left; color: #cfe9f7;
+    }
+    .menu-controls strong { color: #00e5ff; }
+    .menu-team {
+      margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(0,229,255,0.25);
+      font-size: 12px; line-height: 1.7; text-align: left; color: #b3e5fc;
+    }
+    .menu-team-title {
+      margin-bottom: 6px; font-weight: bold; letter-spacing: 2px; color: #80d8ff;
+    }
+    .menu-team span { color: #00e5ff; }
+    .menu-hint { margin-top: 12px; font-size: 12px; color: #80d8ff; text-align: center; }
+    .menu-hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Visor holográfico exclusivo para Vista de Cabina (Conn-Pod) -->
+  <div id="cockpit-visor" class="hidden">
+    <div class="visor-frame">
+      <div class="visor-tag top-left">CONN-POD // ENLACE NEURAL ACTIVO</div>
+      <div class="visor-tag top-right" id="heading-readout">RUMBO: 000° N</div>
+      <div class="visor-reticle">+</div>
+      <div class="visor-tag bottom-left">REACTOR VÓRTEX: ESTABLE</div>
+      <div class="visor-tag bottom-right" id="proximity-alert">PERÍMETRO DESPEJADO</div>
+    </div>
+  </div>
+
+  <!-- HUD Táctico Principal -->
+  <div id="hud" style="display: none;">
+    <header class="hud-top">
+      <!-- Panel oculto (visibility:hidden) para no romper el layout ni los ids que usa el JS -->
+      <div class="panel brand-panel" style="visibility: hidden; pointer-events: none;">
+        <span class="badge" id="model-status">CARGANDO MODELO...</span>
+        <h1>GIPSY DANGER // MK-III</h1>
+        <div class="mode-switch">
+          <button id="btn-mode-kaiju" class="mode-btn active">[2] COMBATE KAIJU</button>
+        </div>
+      </div>
+
+      <div class="panel stats-panel">
+        <div class="stat-box">
+          <span class="label" id="stat1-label">OLEADA</span>
+          <span class="value" id="stat1-val">W-1</span>
+        </div>
+        <div class="stat-box">
+          <span class="label" id="stat2-label">OTACHI</span>
+          <span class="value" id="stat2-val">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="label">PUNTUACIÓN</span>
+          <span class="value accent" id="score-val">0000</span>
+        </div>
+      </div>
+
+      <div class="panel actions-panel">
+        <button id="btn-camera" class="action-btn">[C] CÁMARA: ORBITAL</button>
+        <button id="btn-audio" class="action-btn">[M] AUDIO: ON</button>
+        <!-- Botón de carga oculto; el input se mantiene porque el JS lo usa -->
+        <label for="file-loader" class="action-btn upload-btn" style="display: none;">[H] CARGAR ZIP / FBX</label>
+        <input type="file" id="file-loader" multiple accept=".zip,.fbx,.png,.jpg" hidden />
+      </div>
+    </header>
+
+    <!-- Mensajes centrales de alerta / oleada -->
+    <div id="center-banner" class="hidden">¡ALERTA KAIJU!</div>
+
+    <!-- Barras inferiores del Jaeger y Muro Costero -->
+    <footer class="hud-bottom">
+      <div class="panel bar-panel">
+        <div class="bar-header">
+          <span>INTEGRIDAD DEL CASCO</span>
+          <span id="hp-text">100%</span>
+        </div>
+        <div class="bar-track"><div id="hp-fill" class="bar-fill hp"></div></div>
+
+        <div class="bar-header" style="margin-top: 8px;">
+          <span>CALOR CAÑÓN DE PLASMA I-19</span>
+          <span id="heat-text">0%</span>
+        </div>
+        <div class="bar-track"><div id="heat-fill" class="bar-fill heat"></div></div>
+      </div>
+
+      <div class="panel bar-panel" id="wall-panel">
+        <div class="bar-header">
+          <span>MURO COSTERO SHATTERDOME</span>
+          <span id="wall-text">100%</span>
+        </div>
+        <div class="bar-track"><div id="wall-fill" class="bar-fill wall"></div></div>
+        <p class="hint-text">Impide que los Kaijus crucen la bahía hacia la ciudad.</p>
+      </div>
+
+      <div class="panel controls-panel">
+        <div><strong>W/S:</strong> Caminar | <strong>A/D:</strong> Girar</div>
+        <div><strong>Shift (mantener):</strong> Correr | <strong>Espacio:</strong> Saltar</div>
+        <div><strong>Clic Izq / E:</strong> Golpe Propulsado</div>
+        <div><strong>Clic Der / F:</strong> Cañón de Plasma</div>
+        <div><strong>B (mantener):</strong> Bloquear | <strong>X:</strong> Esquiva</div>
+        <div><strong>Q:</strong> Ventilar | <strong>C:</strong> Cámara | <strong>M:</strong> Audio</div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Pantalla de fin de ronda / derrota -->
+  <div id="overlay-screen" class="hidden">
+    <div class="overlay-card">
+      <h2 id="overlay-title">SIMULACIÓN COMPLETADA</h2>
+      <p id="overlay-desc">Puntuación final: 0</p>
+      <button id="btn-restart" class="mode-btn active">REINICIAR DESPLIEGUE</button>
+    </div>
+  </div>
+
+  <!-- Menú de inicio -->
+  <div id="start-menu" class="game-menu">
+    <div class="menu-card">
+      <p class="menu-kicker">SHATTERDOME // BAHÍA DE DEFENSA</p>
+      <h1>PACIFIC RIM</h1>
+      <h2>GIPSY DANGER vs OTACHI</h2>
+      <button id="btn-start" class="menu-btn" disabled>CARGANDO MODELOS...</button>
+      <div class="menu-controls">
+        <div><strong>W / S:</strong> Caminar &nbsp;|&nbsp; <strong>A / D:</strong> Girar</div>
+        <div><strong>Shift (mantener):</strong> Correr &nbsp;|&nbsp; <strong>Espacio:</strong> Saltar</div>
+        <div><strong>Clic Izq / E:</strong> Golpe &nbsp;|&nbsp; <strong>Clic Der / F:</strong> Cañón de plasma</div>
+        <div><strong>B (mantener):</strong> Bloquear &nbsp;|&nbsp; <strong>X:</strong> Esquiva</div>
+        <div><strong>Q:</strong> Ventilar &nbsp;|&nbsp; <strong>C:</strong> Cámara &nbsp;|&nbsp; <strong>M:</strong> Audio</div>
+      </div>
+      <div class="menu-team">
+        <div class="menu-team-title">Actividad 3.4 + 3.5 Diseño de escenario 3D integral — INTEGRANTES</div>
+        <div>Zavala Osorio Abraham Uriel — <span>No. Control: 23201052</span></div>
+        <div>César Ramses Hurtado Ríos — <span>No. Control: 24200090</span></div>
+      </div>
+      <p class="menu-hint">Pulsa ESC durante la partida para pausar</p>
+    </div>
+  </div>
+
+  <!-- Menú de pausa -->
+  <div id="pause-menu" class="game-menu menu-hidden">
+    <div class="menu-card">
+      <h1 style="font-size: 44px;">PAUSA</h1>
+      <h2>PARTIDA DETENIDA</h2>
+      <button id="btn-resume" class="menu-btn">REANUDAR [ESC]</button>
+      <button id="btn-pause-restart" class="menu-btn secondary">REINICIAR PARTIDA</button>
+      <button id="btn-pause-menu" class="menu-btn secondary">MENÚ PRINCIPAL</button>
+    </div>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
